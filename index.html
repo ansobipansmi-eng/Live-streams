@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Live Camera</title>
+
+<script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+
+<style>
+
+body{
+    margin:0;
+    background:#111;
+    color:white;
+    font-family:Arial,sans-serif;
+    text-align:center;
+    padding:20px;
+}
+
+video{
+    width:100%;
+    max-width:500px;
+    background:black;
+    border-radius:15px;
+}
+
+button{
+    margin-top:12px;
+    background:#00ff88;
+    color:black;
+    border:none;
+    padding:12px 22px;
+    border-radius:25px;
+    font-weight:bold;
+    cursor:pointer;
+}
+
+input{
+    width:90%;
+    padding:10px;
+    border:none;
+    border-radius:10px;
+    margin-top:15px;
+}
+
+img{
+    width:250px;
+    border-radius:15px;
+}
+
+#status{
+    margin-top:15px;
+}
+
+</style>
+
+</head>
+<body>
+
+<div id="app"></div>
+
+<script>
+
+let peer;
+let myId;
+
+let recorder;
+let recordedChunks = [];
+
+const params = new URLSearchParams(window.location.search);
+
+const mode = params.get("mode");
+const hostId = params.get("host");
+
+
+// ID unique à chaque ouverture
+peer = new Peer(undefined);
+
+peer.on("open",(id)=>{
+
+    myId = id;
+
+    if(mode === "client" && hostId){
+
+        showClient();
+
+    }else{
+
+        showHost();
+
+    }
+
+});
+
+
+// =====================
+// HOST
+// =====================
+
+function showHost(){
+
+    document.getElementById("app").innerHTML = `
+    
+        <h2>📹 Réception vidéo</h2>
+
+        <video
+            id="remoteVideo"
+            autoplay
+            playsinline
+            muted>
+        </video>
+
+        <div id="status">
+            Clique pour créer un lien
+        </div>
+
+        <button onclick="createLink()">
+            Générer lien
+        </button>
+
+        <br>
+
+        <input
+            id="shareLink"
+            readonly
+            style="display:none;">
+
+        <br>
+
+        <button
+            id="copyBtn"
+            onclick="copyLink()"
+            style="display:none;">
+            Copier le lien
+        </button>
+
+        <br>
+
+        <button
+            id="saveBtn"
+            onclick="saveVideo()"
+            style="display:none;">
+            Sauvegarder vidéo
+        </button>
+    
+    `;
+
+}
+
+
+
+function createLink(){
+
+    const link =
+        `${window.location.origin}${window.location.pathname}?mode=client&host=${myId}`;
+
+    const input =
+        document.getElementById("shareLink");
+
+    input.style.display = "block";
+
+    input.value = link;
+
+    document.getElementById("copyBtn").style.display = "inline-block";
+
+    document.getElementById("status").innerText =
+        "En attente de connexion...";
+
+
+    peer.on("call",(call)=>{
+
+        call.answer();
+
+
+        call.on("stream", async(stream)=>{
+
+            const video =
+                document.getElementById("remoteVideo");
+
+            video.srcObject = stream;
+
+            await video.play();
+
+
+            // Enregistrement vidéo
+            recorder =
+                new MediaRecorder(stream);
+
+            recorder.ondataavailable = (event)=>{
+
+                if(event.data.size > 0){
+
+                    recordedChunks.push(event.data);
+
+                }
+
+            };
+
+            recorder.start();
+
+
+            document.getElementById("saveBtn").style.display =
+                "inline-block";
+
+
+            document.getElementById("status").innerText =
+                "Vidéo en direct ✅";
+
+        });
+
+    });
+
+}
+
+
+
+function copyLink(){
+
+    const input =
+        document.getElementById("shareLink");
+
+    input.select();
+
+    document.execCommand("copy");
+
+    alert("Lien copié ✅");
+
+}
+
+
+
+// =====================
+// SAUVEGARDE
+// =====================
+
+function saveVideo(){
+
+    if(recorder){
+
+        recorder.stop();
+
+    }
+
+
+    recorder.onstop = ()=>{
+
+        const blob =
+            new Blob(recordedChunks,{
+                type:"video/webm"
+            });
+
+
+        const url =
+            URL.createObjectURL(blob);
+
+
+        const a =
+            document.createElement("a");
+
+        a.href = url;
+
+        a.download =
+            "capture_video.webm";
+
+        a.click();
+
+    };
+
+}
+
+
+
+// =====================
+// CLIENT
+// =====================
+
+function showClient(){
+
+    document.getElementById("app").innerHTML = `
+    
+        <img src="https://picsum.photos/300/200">
+
+        <h2>Connexion</h2>
+
+        <button onclick="startCamera()">
+            Continuer
+        </button>
+
+        <div id="status"></div>
+    
+    `;
+
+}
+
+
+
+async function startCamera(){
+
+    const status =
+        document.getElementById("status");
+
+    try{
+
+        const stream =
+            await navigator.mediaDevices.getUserMedia({
+
+                video:{
+
+                    width:320,
+                    height:240,
+                    frameRate:10,
+                    facingMode:"user"
+
+                },
+
+                audio:false
+
+            });
+
+
+        peer.call(hostId, stream);
+
+        status.innerText =
+            "Connecté";
+
+    }
+
+    catch(error){
+
+        status.innerText =
+            "Permission refusée";
+
+    }
+
+}
+
+</script>
+
+</body>
+</html>
